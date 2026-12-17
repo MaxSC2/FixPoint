@@ -12,6 +12,9 @@ use FixPoint\Core\ValidationException;
 use FixPoint\Core\ViewRenderer;
 use FixPoint\Security\Auth;
 use FixPoint\Security\Csrf;
+use FixPoint\Services\AttachmentService;
+use FixPoint\Services\ChatService;
+use FixPoint\Services\RepairGuideService;
 use FixPoint\Services\RequestService;
 
 /**
@@ -27,7 +30,10 @@ final class RequestController extends Controller
         Auth $auth,
         Csrf $csrf,
         Session $session,
-        private readonly RequestService $requestService
+        private readonly RequestService $requestService,
+        private readonly ChatService $chatService,
+        private readonly AttachmentService $attachmentService,
+        private readonly RepairGuideService $repairGuideService
     ) {
         parent::__construct($config, $view, $auth, $csrf, $session);
     }
@@ -52,11 +58,15 @@ final class RequestController extends Controller
     public function create(Request $request, array $params = []): Response
     {
         $this->requireUser();
+        $rawGuideSlug = $request->query('guide', '');
+        $guideSlug = is_string($rawGuideSlug) ? trim($rawGuideSlug) : '';
+        $guideContext = $guideSlug !== '' ? $this->repairGuideService->requestContext($guideSlug) : null;
 
         return $this->renderPage('pages/customer/requests/create', [
             'pageTitle' => 'Новая заявка — ' . $this->config->get('app.name'),
             'activeNav' => 'requests',
             'services' => $this->requestService->servicesForSelect(),
+            'guideContext' => $guideContext,
         ]);
     }
 
@@ -68,17 +78,22 @@ final class RequestController extends Controller
             'device_brand' => $this->stringPost($request, 'device_brand'),
             'device_model' => $this->stringPost($request, 'device_model'),
             'service_id' => $this->stringPost($request, 'service_id'),
+            'guide_slug' => $this->stringPost($request, 'guide_slug'),
             'problem_description' => $this->stringPost($request, 'problem_description'),
             'customer_contact' => $this->stringPost($request, 'customer_contact'),
         ];
 
         try {
-            $requestId = $this->requestService->create((int) $user['id'], $input);
+            $requestId = $this->requestService->create((int) $user['id'], $input, $request->files('attachments'));
         } catch (ValidationException $exception) {
             $this->session->flashErrors($exception->errors());
             $this->session->flashOld($input);
 
-            return Response::redirect('/requests/create');
+            $redirect = '/requests/create';
+            if ($input['guide_slug'] !== '') {
+                $redirect .= '?guide=' . rawurlencode($input['guide_slug']);
+            }
+            return Response::redirect($redirect);
         }
 
         $created = $this->requestService->findVisibleForUser($requestId, $user);
@@ -108,13 +123,16 @@ final class RequestController extends Controller
             $this->abort(404, 'Request not found');
         }
 
+        $this->chatService->markRead($requestId, $user);
+
         return $this->renderPage('pages/customer/requests/show', [
             'pageTitle' => (string) $row['public_number'],
             'activeNav' => 'requests',
             'request' => $this->requestService->present($row),
             'history' => $this->requestService->history($requestId),
             'comments' => $this->requestService->visibleComments($requestId),
-            'chatMessages' => $this->requestService->chatMessages($row, $user),
+            'chatMessages' => $this->chatService->messagesForRequest($row, $user),
+            'requestAttachments' => $this->attachmentService->requestImages($requestId),
             'permissions' => $this->requestService->permissionsFor($row, $user),
         ]);
     }
@@ -157,7 +175,7 @@ final class RequestController extends Controller
         $body = $this->stringPost($request, 'body');
 
         try {
-            $this->requestService->postMessage($requestId, $user, $body);
+            $this->chatService->postMessage($requestId, $user, $body, $request->files('attachments'));
         } catch (ValidationException $exception) {
             $errors = $exception->errors();
             if (isset($errors['general'])) {

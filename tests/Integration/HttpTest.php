@@ -15,7 +15,10 @@ final class HttpTest extends IntegrationTestCase
 
         $this->assertSame(200, $response->status());
         $this->assertContains('Сервисный центр FixPoint', $response->body());
-        $this->assertContains('Популярные услуги', $response->body());
+        $this->assertContains('Доска почёта', $response->body());
+        $this->assertContains('class="honour-card"', $response->body());
+        $this->assertNotContains('Доска почёта формируется', $response->body());
+        $this->assertNotContains('Популярные услуги', $response->body());
         $this->assertSame('nosniff', $response->header('X-Content-Type-Options'));
         $this->assertSame('DENY', $response->header('X-Frame-Options'));
         $this->assertContains('text/html', (string) $response->header('Content-Type'));
@@ -23,7 +26,7 @@ final class HttpTest extends IntegrationTestCase
 
     public function testServicesListAndDetailReturnRealDatabaseData(): void
     {
-        $list = app()->handle(Request::create('GET', '/services'));
+        $list = app()->handle(Request::create('GET', '/services?q=' . rawurlencode('Чистка ноутбука')));
         $this->assertSame(200, $list->status());
         $this->assertContains('Услуги', $list->body());
         $this->assertContains('Чистка ноутбука от пыли', $list->body());

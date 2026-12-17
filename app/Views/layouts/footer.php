@@ -22,6 +22,8 @@ declare(strict_types=1);
             <h2>Разделы</h2>
             <a href="/">Главная</a>
             <a href="/services">Каталог услуг</a>
+            <a href="/guides">Частые неисправности</a>
+            <a href="/masters">Мастера</a>
             <a href="/about">О сервисе</a>
             <a href="/contacts">Контакты</a>
         </nav>
@@ -38,11 +40,13 @@ declare(strict_types=1);
             'technician' => [
                 ['label' => 'Рабочая очередь', 'href' => '/technician/requests'],
                 ['label' => 'Каталог услуг', 'href' => '/services'],
+                ['label' => 'Мой публичный профиль', 'href' => '/technician/profile'],
             ],
             'admin' => [
                 ['label' => 'Панель администратора', 'href' => '/admin'],
                 ['label' => 'Реестр заявок', 'href' => '/admin/requests'],
                 ['label' => 'Пользователи', 'href' => '/admin/users'],
+                ['label' => 'Модерация отзывов', 'href' => '/admin/reviews'],
             ],
             default => [
                 ['label' => 'Создать аккаунт', 'href' => '/register'],
@@ -75,19 +79,18 @@ declare(strict_types=1);
         ['label' => 'Обзор', 'href' => '/account', 'icon' => '⌂'],
         ['label' => 'Заявки', 'href' => '/requests', 'icon' => '▤'],
         ['label' => 'Создать', 'href' => '/requests/create', 'icon' => '+'],
-        ['label' => 'Услуги', 'href' => '/services', 'icon' => '◇'],
+        ['label' => 'Чаты', 'href' => '/messages', 'icon' => '✉'],
     ];
     ?>
     <nav class="mobile-customer-nav" aria-label="Быстрая навигация">
         <?php foreach ($mobileItems as $item): ?>
             <?php
-            $isCurrent = $item['href'] === '/account'
-                ? $currentPath === '/account'
-                : ($item['href'] === '/requests'
-                    ? ($currentPath === '/requests' || preg_match('#^/requests/\\d+$#', $currentPath) === 1)
-                    : ($item['href'] === '/services'
-                        ? str_starts_with($currentPath, '/services')
-                        : $currentPath === $item['href']));
+            $isCurrent = match ($item['href']) {
+                '/account' => $currentPath === '/account',
+                '/requests' => $currentPath === '/requests' || preg_match('#^/requests/\\d+$#', $currentPath) === 1,
+                '/messages' => $currentPath === '/messages',
+                default => $currentPath === $item['href'],
+            };
             ?>
             <a class="mobile-customer-nav__item<?= $isCurrent ? ' is-active' : '' ?><?= $item['href'] === '/requests/create' ? ' mobile-customer-nav__item--create' : '' ?>"
                href="<?= e($item['href']) ?>"<?= $isCurrent ? ' aria-current="page"' : '' ?>>

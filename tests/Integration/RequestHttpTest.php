@@ -258,6 +258,62 @@ final class RequestHttpTest extends IntegrationTestCase
         $this->assertSame(0, $this->fixtureRequestCount());
     }
 
+    public function testRequestCreatedFromGuideRetainsValidatedSourceContext(): void
+    {
+        $this->loginAs(self::CUSTOMER);
+        $slug = 'laptop-wont-start';
+        $form = app()->handle(Request::create('GET', '/requests/create?guide=' . $slug));
+        $this->assertSame(200, $form->status());
+        $this->assertContains('Ноутбук не включается', $form->body());
+        $this->assertContains('name="guide_slug"', $form->body());
+
+        $response = $this->post('/requests/create', [
+            'device_type' => 'Ноутбук',
+            'device_brand' => 'TASK003-Guide',
+            'device_model' => 'Guide context fixture',
+            'service_id' => '',
+            'guide_slug' => $slug,
+            'problem_description' => 'Ноутбук не реагирует на кнопку питания после проверки адаптера.',
+            'customer_contact' => $this->contact('guide-context'),
+        ]);
+        $this->assertSame(302, $response->status());
+        $location = (string) $response->header('Location');
+        $this->assertSame(1, preg_match('#^/requests/(\d+)$#', $location, $matches));
+        $requestId = (int) $matches[1];
+
+        $statement = $this->pdo()->prepare(
+            'SELECT r.source_guide_id, g.slug, g.title
+             FROM repair_requests r
+             LEFT JOIN repair_guides g ON g.id = r.source_guide_id
+             WHERE r.id = :id LIMIT 1'
+        );
+        $statement->execute(['id' => $requestId]);
+        $source = $statement->fetch();
+        $this->assertTrue(is_array($source));
+        $this->assertTrue((int) $source['source_guide_id'] > 0);
+        $this->assertSame($slug, $source['slug']);
+        $this->assertSame('Ноутбук не включается', $source['title']);
+
+        $detail = app()->handle(Request::create('GET', '/requests/' . $requestId));
+        $this->assertSame(200, $detail->status());
+        $this->assertContains('Как появилась заявка', $detail->body());
+        $this->assertContains('Открыть исходную инструкцию', $detail->body());
+
+        $before = $this->fixtureRequestCount();
+        $invalid = $this->post('/requests/create', [
+            'device_type' => 'Ноутбук',
+            'device_brand' => 'TASK003-Guide',
+            'device_model' => 'Invalid guide fixture',
+            'service_id' => '',
+            'guide_slug' => 'not-a-published-guide',
+            'problem_description' => 'Проверка отклонения поддельной ссылки на инструкцию.',
+            'customer_contact' => $this->contact('bad-guide'),
+        ]);
+        $this->assertSame(302, $invalid->status());
+        $this->assertContains('guide=not-a-published-guide', (string) $invalid->header('Location'));
+        $this->assertSame($before, $this->fixtureRequestCount());
+    }
+
     public function testCreateRequiresCsrfForAuthenticatedCustomer(): void
     {
         $this->loginAs(self::CUSTOMER);
@@ -373,32 +429,17 @@ final class RequestHttpTest extends IntegrationTestCase
         $this->loginAs(self::CUSTOMER);
         $requestId = $this->createRequest('comments');
 
-        $comment = $this->post('/requests/' . $requestId . '/comments', [
-            'body' => 'Публичный комментарий <script>alert(1)</script> TASK003.',
+        $customerComment = $this->post('/requests/' . $requestId . '/comments', [
+            'body' => 'Клиент должен использовать чат, а не журнал TASK003.',
         ]);
-        $this->assertSame(302, $comment->status());
-        $this->assertContains('/requests/' . $requestId . '#comments', (string) $comment->header('Location'));
+        $this->assertSame(403, $customerComment->status());
+        $this->assertSame(0, $this->commentCount($requestId));
 
         $page = app()->handle(Request::create('GET', '/requests/' . $requestId))->body();
-        $this->assertContains('Публичный комментарий', $page);
-        $this->assertContains('&lt;script&gt;alert(1)&lt;/script&gt;', $page);
-        $this->assertNotContains('<script>alert(1)</script>', $page);
-        $this->assertContains('Алексей Ковалёв', $page);
-
-        // A customer must not be able to create an internal note by forging
-        // the staff-only form field in a direct POST request.
-        $forgedInternal = $this->post('/requests/' . $requestId . '/comments', [
-            'body' => 'TASK003: forged internal flag must be ignored.',
-            'is_internal' => '1',
-        ]);
-        $this->assertSame(302, $forgedInternal->status());
-        $latestComment = $this->pdo()->query(
-            'SELECT body, is_internal FROM request_comments ORDER BY id DESC LIMIT 1'
-        )->fetch();
-        $this->assertSame('TASK003: forged internal flag must be ignored.', $latestComment['body']);
-        $this->assertSame(0, (int) $latestComment['is_internal']);
-        $forgedPage = app()->handle(Request::create('GET', '/requests/' . $requestId))->body();
-        $this->assertContains('TASK003: forged internal flag must be ignored.', $forgedPage);
+        $this->assertContains('Журнал заявки', $page);
+        $this->assertContains('Для вопросов и ответов используйте чат', $page);
+        $this->assertNotContains('Добавить комментарий', $page);
+        $this->assertNotContains('Клиент должен использовать чат', $page);
 
         $this->pdo()->prepare(
             'INSERT INTO request_comments (request_id, author_id, body, is_internal)
@@ -414,10 +455,6 @@ final class RequestHttpTest extends IntegrationTestCase
         $seedPage = app()->handle(Request::create('GET', '/requests/' . $this->seedRequestId('FP-2026-000001')))->body();
         $this->assertContains('Спасибо, буду ждать.', $seedPage);
         $this->assertNotContains('Клиент просил не звонить до 18:00.', $seedPage);
-
-        $empty = $this->post('/requests/' . $requestId . '/comments', ['body' => '   ']);
-        $this->assertSame(302, $empty->status());
-        $this->assertContains('Введите комментарий.', app()->handle(Request::create('GET', '/requests/' . $requestId))->body());
     }
 
     public function testEstimateApprovalMovesRequestToRepairing(): void
@@ -537,6 +574,13 @@ final class RequestHttpTest extends IntegrationTestCase
         $customerId = $this->userId(self::CUSTOMER);
         $suffix = bin2hex(random_bytes(3));
 
+        // The demo data grows over time: the expected page count is derived
+        // from the number of requests the customer really owns.
+        $ownNumbers = $this->customerRequestNumbers($customerId);
+        $total = count($ownNumbers) + 9;
+        $expectedPages = (int) ceil($total / 8);
+        $expectedLastPage = $total - 8 * ($expectedPages - 1);
+
         $insert = $this->pdo()->prepare(
             'INSERT INTO repair_requests
                 (public_number, customer_id, status, priority, device_type, device_brand,
@@ -556,24 +600,40 @@ final class RequestHttpTest extends IntegrationTestCase
         }
 
         $first = app()->handle(Request::create('GET', '/requests'))->body();
-        $this->assertContains('Страница 1 из 2', $first);
+        $this->assertContains('Страница 1 из ' . $expectedPages, $first);
         $this->assertSame(8, substr_count($first, '<article class="request-card">'));
-        $this->assertNotContains('FP-2026-000001', $first);
+        $this->assertNotContains($ownNumbers[0], $first);
 
         $second = app()->handle(Request::create('GET', '/requests?page=2'))->body();
-        $this->assertContains('Страница 2 из 2', $second);
-        $this->assertSame(3, substr_count($second, '<article class="request-card">'));
-        $this->assertContains('FP-2026-000001', $second);
-        $this->assertContains('FP-2026-000003', $second);
+        $this->assertContains('Страница 2 из ' . $expectedPages, $second);
+        $this->assertSame($expectedLastPage, substr_count($second, '<article class="request-card">'));
+        $this->assertContains($ownNumbers[0], $second);
 
         $clamped = app()->handle(Request::create('GET', '/requests?page=999'))->body();
-        $this->assertContains('Страница 2 из 2', $clamped);
+        $this->assertContains('Страница 2 из ' . $expectedPages, $clamped);
 
         $invalid = app()->handle(Request::create('GET', '/requests?page=abc'))->body();
-        $this->assertContains('Страница 1 из 2', $invalid);
+        $this->assertContains('Страница 1 из ' . $expectedPages, $invalid);
 
         $zero = app()->handle(Request::create('GET', '/requests?page=0'))->body();
-        $this->assertContains('Страница 1 из 2', $zero);
+        $this->assertContains('Страница 1 из ' . $expectedPages, $zero);
+    }
+
+    /**
+     * Request numbers of the customer, newest first.
+     *
+     * @return list<string>
+     */
+    private function customerRequestNumbers(int $customerId): array
+    {
+        $statement = $this->pdo()->prepare(
+            'SELECT public_number FROM repair_requests
+             WHERE customer_id = :customer_id
+             ORDER BY created_at DESC, id DESC'
+        );
+        $statement->execute(['customer_id' => $customerId]);
+
+        return array_map('strval', $statement->fetchAll(\PDO::FETCH_COLUMN));
     }
 
     public function testNonNumericRequestIdIsNotFound(): void

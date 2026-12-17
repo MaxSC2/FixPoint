@@ -5,6 +5,7 @@ $request = isset($request) && is_array($request) ? $request : [];
 $permissions = isset($permissions) && is_array($permissions) ? $permissions : [];
 $history = isset($history) && is_array($history) ? array_values(array_filter($history, 'is_array')) : [];
 $comments = isset($comments) && is_array($comments) ? array_values(array_filter($comments, 'is_array')) : [];
+$requestAttachments = isset($requestAttachments) && is_array($requestAttachments) ? array_values(array_filter($requestAttachments, 'is_array')) : [];
 $requestId = (string) ($request['id'] ?? '');
 $publicNumber = (string) ($request['public_number'] ?? 'Заявка');
 $deviceType = (string) ($request['device_type'] ?? 'Устройство');
@@ -31,7 +32,6 @@ $priorityLabels = [
     'urgent' => 'Срочный',
 ];
 $priorityLabel = $priorityLabels[(string) ($request['priority'] ?? 'normal')] ?? 'Не указан';
-$canComment = !empty($permissions['can_comment']);
 $canDecideEstimate = !empty($permissions['can_decide_estimate']);
 $canDecideEstimate = $canDecideEstimate && $requestStatus === 'awaiting_customer_approval';
 $pageTitle = $publicNumber;
@@ -93,6 +93,30 @@ require dirname(__DIR__, 3) . '/layouts/header.php';
                 <section class="request-detail-panel" data-reveal>
                     <div class="request-detail-panel__head"><div><span class="eyebrow">Описание обращения</span><h2>Что сообщил клиент</h2></div></div>
                     <p class="request-detail-problem"><?= nl2br(e($problemDescription !== '' ? $problemDescription : 'Описание не предоставлено.')) ?></p>
+                    <?php if ($requestAttachments !== []): ?>
+                        <div class="request-attachment-gallery" aria-label="Фотографии устройства">
+                            <h3>Фотографии при создании заявки</h3>
+                            <div class="request-attachment-gallery__grid">
+                                <?php foreach ($requestAttachments as $attachment): ?>
+                                    <a class="request-attachment-thumb" href="/requests/<?= e(rawurlencode($requestId)) ?>/attachments/<?= e((string) (int) ($attachment['id'] ?? 0)) ?>" target="_blank" rel="noopener">
+                                        <img src="/requests/<?= e(rawurlencode($requestId)) ?>/attachments/<?= e((string) (int) ($attachment['id'] ?? 0)) ?>" alt="<?= e((string) ($attachment['original_name'] ?? 'Фотография устройства')) ?>" loading="lazy">
+                                        <span><?= e((string) ($attachment['original_name'] ?? 'Изображение')) ?></span>
+                                    </a>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                    <?php if (!empty($request['source_guide_id'])): ?>
+                        <div class="guide-request-origin">
+                            <span class="eyebrow">Как появилась заявка</span>
+                            <strong><?= e((string) ($request['source_guide_title'] ?? 'Инструкция базы знаний')) ?></strong>
+                            <?php if (($request['source_guide_status'] ?? '') === 'published' && !empty($request['source_guide_slug'])): ?>
+                                <a href="/guides/<?= e((string) $request['source_guide_slug']) ?>">Открыть исходную инструкцию</a>
+                            <?php else: ?>
+                                <span class="field__help">Инструкция больше не опубликована, но источник обращения сохранён.</span>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
                     <dl class="request-facts">
                         <div><dt>Устройство</dt><dd><?= e($deviceType) ?></dd></div>
                         <div><dt>Производитель</dt><dd><?= e($deviceBrand !== '' ? $deviceBrand : 'Не указан') ?></dd></div>
@@ -101,6 +125,17 @@ require dirname(__DIR__, 3) . '/layouts/header.php';
                         <div><dt>Контакт</dt><dd><?= e($customerContact !== '' ? $customerContact : 'Не указан') ?></dd></div>
                         <div><dt>Мастер</dt><dd><?= e((string) ($technician['full_name'] ?? 'Пока не назначен')) ?></dd></div>
                     </dl>
+                    <?php if ((int) ($request['technician_id'] ?? 0) > 0): ?>
+                        <div class="request-form__actions">
+                            <a class="button button--ghost" href="/masters/<?= e((string) (int) $request['technician_id']) ?>">Профиль мастера</a>
+                            <?php if (!in_array($requestStatus, ['cancelled', 'rejected'], true)): ?>
+                                <a class="button button--primary" href="/requests/<?= e(rawurlencode($requestId)) ?>/appointments/book">Записаться на встречу</a>
+                            <?php endif; ?>
+                            <?php if ($requestStatus === 'completed'): ?>
+                                <a class="button button--primary" href="/requests/<?= e($requestId) ?>/review">Оценить работу мастера <span aria-hidden="true">★</span></a>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
                 </section>
 
                 <section class="request-detail-panel" data-reveal>
@@ -156,7 +191,7 @@ require dirname(__DIR__, 3) . '/layouts/header.php';
                 </section>
 
                 <section class="request-detail-panel" data-reveal>
-                    <div class="request-detail-panel__head"><div><span class="eyebrow">Обсуждение</span><h2>Комментарии</h2></div></div>
+                    <div class="request-detail-panel__head"><div><span class="eyebrow">Журнал заявки</span><h2>Пояснения сервиса</h2></div></div>
                     <?php
                     $visibleComments = array_values(array_filter(
                         $comments,
@@ -173,20 +208,11 @@ require dirname(__DIR__, 3) . '/layouts/header.php';
                             <?php endforeach; ?>
                         </div>
                     <?php else: ?>
-                        <p class="request-comments__empty">Пока нет комментариев. Здесь появятся сообщения по обращению.</p>
+                        <p class="request-comments__empty">Официальных пояснений пока нет. Для вопросов и ответов используйте чат по заявке.</p>
                     <?php endif; ?>
 
-                    <?php if ($canComment): ?>
-                        <form class="request-comment-form" method="post" action="/requests/<?= e(rawurlencode($requestId)) ?>/comments">
-                            <input type="hidden" name="_token" value="<?= e($csrfToken ?? '') ?>">
-                            <label class="field<?= isset($errors['body']) ? ' field--invalid' : '' ?>" for="request-comment-body">
-                                <span class="field__label">Добавить комментарий</span>
-                                <textarea id="request-comment-body" name="body" rows="3" maxlength="3000" placeholder="Напишите уточнение или задайте вопрос" required <?= isset($errors['body']) ? 'aria-invalid="true" aria-describedby="request-comment-error"' : '' ?>></textarea>
-                                <?php if (isset($errors['body'])): ?><small class="field__error" id="request-comment-error"><?= e((string) $errors['body']) ?></small><?php endif; ?>
-                            </label>
-                            <button class="button button--primary" type="submit">Отправить комментарий</button>
-                        </form>
-                    <?php endif; ?>
+                    <p class="request-comments__hint">Журнал предназначен для официальных пояснений. Чтобы задать вопрос или ответить мастеру, напишите в чате ниже.</p>
+
                 </section>
 
                 <?php
@@ -207,7 +233,7 @@ require dirname(__DIR__, 3) . '/layouts/header.php';
                 </div>
                 <div class="request-aside-help">
                     <span aria-hidden="true">i</span>
-                    <p>Не передавайте пароли от устройств и банковские данные в комментариях. Для уточнений используйте контакт, указанный в заявке.</p>
+                    <p>Не передавайте пароли от устройств и банковские данные в чате. Для уточнений используйте контакт, указанный в заявке.</p>
                 </div>
             </aside>
         </div>

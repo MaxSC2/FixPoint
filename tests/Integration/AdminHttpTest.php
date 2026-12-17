@@ -141,8 +141,51 @@ final class AdminHttpTest extends IntegrationTestCase
         $this->assertContains('FP-2026-000001', $invalid);
         $this->assertContains('TASK005-REGISTRY', $invalid);
 
-        $empty = app()->handle(Request::create('GET', '/admin/requests?status=rejected'))->body();
+        $empty = app()->handle(Request::create('GET', '/admin/requests?q=TASK005-NO-SUCH-REQUEST'))->body();
         $this->assertContains('Заявки не найдены', $empty);
+    }
+
+    public function testRegistryHidesAssignmentForTerminalRequestsAndStaleAssignPageIsReadOnly(): void
+    {
+        $activeId = $this->createRequest([
+            'public_number' => 'TASK005-ACTIVE-ASSIGN',
+            'status' => 'repairing',
+        ]);
+        $completedId = $this->createRequest([
+            'public_number' => 'TASK005-COMPLETED-ASSIGN',
+            'status' => 'completed',
+        ]);
+        $cancelledId = $this->createRequest([
+            'public_number' => 'TASK005-CANCELLED-ASSIGN',
+            'status' => 'cancelled',
+        ]);
+        $rejectedId = $this->createRequest([
+            'public_number' => 'TASK005-REJECTED-ASSIGN',
+            'status' => 'rejected',
+        ]);
+
+        $this->loginAs(self::ADMIN);
+
+        $active = app()->handle(Request::create('GET', '/admin/requests?q=TASK005-ACTIVE-ASSIGN'));
+        $this->assertSame(200, $active->status());
+        $this->assertContains('/admin/requests/' . $activeId . '/assign', $active->body());
+        $this->assertContains('Назначить мастера', $active->body());
+
+        foreach ([
+            [$completedId, 'TASK005-COMPLETED-ASSIGN'],
+            [$cancelledId, 'TASK005-CANCELLED-ASSIGN'],
+            [$rejectedId, 'TASK005-REJECTED-ASSIGN'],
+        ] as [$requestId, $number]) {
+            $registry = app()->handle(Request::create('GET', '/admin/requests?q=' . $number));
+            $this->assertSame(200, $registry->status());
+            $this->assertContains('Заявка закрыта', $registry->body());
+            $this->assertNotContains('/admin/requests/' . $requestId . '/assign', $registry->body());
+
+            $stalePage = app()->handle(Request::create('GET', '/admin/requests/' . $requestId . '/assign'));
+            $this->assertSame(200, $stalePage->status());
+            $this->assertContains('Назначение недоступно', $stalePage->body());
+            $this->assertNotContains('action="/admin/requests/' . $requestId . '/assign"', $stalePage->body());
+        }
     }
 
     public function testRegistryPaginatesEightPerPageAndSortsByUpdate(): void
@@ -156,20 +199,19 @@ final class AdminHttpTest extends IntegrationTestCase
             ]);
         }
 
-        $first = app()->handle(Request::create('GET', '/admin/requests'))->body();
+        $first = app()->handle(Request::create('GET', '/admin/requests?q=TASK005-Page-'))->body();
         $this->assertContains('Страница 1 из 2', $first);
         $this->assertSame(8, substr_count($first, 'class="admin-request-primary"'));
 
-        $second = app()->handle(Request::create('GET', '/admin/requests?page=2'))->body();
+        $second = app()->handle(Request::create('GET', '/admin/requests?q=TASK005-Page-&page=2'))->body();
         $this->assertContains('Страница 2 из 2', $second);
-        $this->assertSame(5, substr_count($second, 'class="admin-request-primary"'));
+        $this->assertSame(1, substr_count($second, 'class="admin-request-primary"'));
         $this->assertContains('TASK005-Page-1', $second);
-        $this->assertContains('TASK005-Page-5', $second);
 
-        $clamped = app()->handle(Request::create('GET', '/admin/requests?page=999'))->body();
+        $clamped = app()->handle(Request::create('GET', '/admin/requests?q=TASK005-Page-&page=999'))->body();
         $this->assertContains('Страница 2 из 2', $clamped);
 
-        $invalid = app()->handle(Request::create('GET', '/admin/requests?page=abc'))->body();
+        $invalid = app()->handle(Request::create('GET', '/admin/requests?q=TASK005-Page-&page=abc'))->body();
         $this->assertContains('Страница 1 из 2', $invalid);
 
         $this->createRequest([
@@ -185,7 +227,7 @@ final class AdminHttpTest extends IntegrationTestCase
             'updated_at' => '2025-12-01 10:00:00',
         ]);
 
-        $byUpdate = app()->handle(Request::create('GET', '/admin/requests?sort=updated'))->body();
+        $byUpdate = app()->handle(Request::create('GET', '/admin/requests?q=TASK005-&sort=updated'))->body();
         $this->assertTrue(
             $this->positionOf('TASK005-UPDATED', $byUpdate) < $this->positionOf('TASK005-OLDER-UPDATE', $byUpdate),
             'The most recently updated request must come first.'

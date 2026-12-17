@@ -11,7 +11,7 @@ $heroAction = match ($authUser['role'] ?? null) {
     'admin' => ['href' => '/admin', 'label' => 'Панель администратора'],
     default => ['href' => '/register', 'label' => 'Создать заявку'],
 };
-$featuredServices = isset($featuredServices) && is_array($featuredServices) ? $featuredServices : [];
+$leaderboard = isset($leaderboard) && is_array($leaderboard) ? $leaderboard : [];
 ?>
 <section class="atelier-hero">
     <div class="container atelier-hero__grid">
@@ -98,6 +98,25 @@ $featuredServices = isset($featuredServices) && is_array($featuredServices) ? $f
                 <span class="atelier-service-row__copy"><strong>Периферия</strong><small>Подключение, обслуживание и поиск причин неисправности</small></span>
                 <span class="atelier-service-row__arrow">Выбрать <b aria-hidden="true">↗</b></span>
             </a>
+
+            <a class="atelier-service-row" href="/services?category=network">
+                <span class="atelier-service-row__number">05</span>
+                <span class="atelier-service-row__icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><rect x="8" y="22" width="32" height="15" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M15 22 11 9m22 13 4-13M17 29h.01M24 29h.01M31 29h.01M16 16a12 12 0 0 1 16 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+                <span class="atelier-service-row__copy"><strong>Сети и Wi-Fi</strong><small>Роутеры, локальные сети и подключение оборудования</small></span>
+                <span class="atelier-service-row__arrow">Выбрать <b aria-hidden="true">↗</b></span>
+            </a>
+            <a class="atelier-service-row" href="/services?category=software">
+                <span class="atelier-service-row__number">06</span>
+                <span class="atelier-service-row__icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><rect x="8" y="6" width="32" height="36" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M15 16h18M15 23h18M15 30h11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+                <span class="atelier-service-row__copy"><strong>Программное обеспечение</strong><small>Операционные системы, настройка и восстановление</small></span>
+                <span class="atelier-service-row__arrow">Выбрать <b aria-hidden="true">↗</b></span>
+            </a>
+            <a class="atelier-service-row" href="/services?category=storage">
+                <span class="atelier-service-row__number">07</span>
+                <span class="atelier-service-row__icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><rect x="9" y="6" width="30" height="36" rx="4" stroke="currentColor" stroke-width="1.7"/><path d="M15 14h18M15 21h18M15 28h18M15 35h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="32" cy="35" r="1.4" fill="currentColor"/></svg></span>
+                <span class="atelier-service-row__copy"><strong>Накопители и данные</strong><small>SSD, HDD, перенос и восстановление файлов</small></span>
+                <span class="atelier-service-row__arrow">Выбрать <b aria-hidden="true">↗</b></span>
+            </a>
         </div>
         <div class="atelier-services__foot" data-reveal>
             <span>Нужна конкретная работа?</span>
@@ -152,7 +171,7 @@ $featuredServices = isset($featuredServices) && is_array($featuredServices) ? $f
             <span class="eyebrow">Личный кабинет / 03</span>
             <h2>Вместо догадок —<br><em>понятная история.</em></h2>
             <p>Карточка ремонта собирает важное в одном месте: текущий этап, результат диагностики, смету и события по заявке. Не нужно вспоминать, что вам сказали по телефону.</p>
-            <a class="text-link" href="<?= e($requestAction['href']) ?>">Как клиенту начать работу <span aria-hidden="true">↗</span></a>
+            <a class="text-link" href="/register">Как клиенту начать работу <span aria-hidden="true">↗</span></a>
         </div>
         <div class="repair-record" data-reveal>
             <div class="repair-record__top">
@@ -175,21 +194,53 @@ $featuredServices = isset($featuredServices) && is_array($featuredServices) ? $f
     </div>
 </section>
 
-<?php if ($featuredServices !== []): ?>
-<section class="atelier-featured section">
+<section class="atelier-honour-board section">
     <div class="container">
         <div class="atelier-section-head" data-reveal>
-            <div><span class="eyebrow">Каталог / 04</span><h2>Популярные услуги</h2></div>
-            <a class="text-link" href="/services">Все услуги <span aria-hidden="true">↗</span></a>
+            <div><span class="eyebrow">Сообщество FixPoint / 04</span><h2>Доска почёта</h2></div>
+            <a class="text-link" href="/masters">Все мастера <span aria-hidden="true">↗</span></a>
         </div>
-        <div class="service-grid" data-reveal>
-            <?php foreach (array_slice($featuredServices, 0, 3) as $service): ?>
-                <?php require dirname(__DIR__, 2) . '/components/service-card.php'; ?>
-            <?php endforeach; ?>
-        </div>
+        <p class="honour-board__lead">Специалисты с подтверждёнными отзывами клиентов и завершёнными работами. Первые места занимают мастера с опубликованными оценками — рейтинг считается по средней оценке и числу завершённых заявок.</p>
+        <?php if ($leaderboard !== []): ?>
+            <div class="honour-board-grid" data-reveal>
+                <?php foreach (array_slice($leaderboard, 0, 5) as $index => $master): ?>
+                    <?php
+                    $masterName = (string) ($master['full_name'] ?? 'Мастер FixPoint');
+                    $masterParts = preg_split('/\\s+/u', trim($masterName)) ?: [];
+                    $masterInitials = '';
+                    foreach (array_slice($masterParts, 0, 2) as $part) { $masterInitials .= mb_substr($part, 0, 1); }
+                    $reviewCount = (int) ($master['review_count'] ?? 0);
+                    ?>
+                    <article class="honour-card<?= $index === 0 ? ' honour-card--first' : '' ?>">
+                        <span class="honour-card__rank">#<?= e((string) ($index + 1)) ?></span>
+                        <div class="master-avatar" aria-hidden="true">
+                            <?php if (!empty($master['avatar_storage_key'])): ?>
+                                <img class="master-avatar__image" src="/masters/<?= e((string) $master['technician_id']) ?>/avatar" alt="" loading="lazy">
+                            <?php else: ?>
+                                <?= e(mb_strtoupper($masterInitials !== '' ? $masterInitials : 'FP')) ?>
+                            <?php endif; ?>
+                        </div>
+                        <h3><?= e($masterName) ?></h3>
+                        <p class="master-card__specialties"><?= e(trim((string) ($master['specialties'] ?? '')) !== '' ? (string) $master['specialties'] : 'Специализация не указана') ?></p>
+                        <?php if ($reviewCount > 0): ?>
+                            <div class="honour-card__score"><strong>★ <?= e(number_format((float) ($master['average_rating'] ?? 0), 1, '.', '')) ?></strong><span><?= e((string) $reviewCount) ?> отзывов</span></div>
+                        <?php else: ?>
+                            <div class="honour-card__score"><strong>★ —</strong><span>пока без отзывов</span></div>
+                        <?php endif; ?>
+                        <p class="honour-card__orders"><?= e((string) ($master['completed_count'] ?? 0)) ?> завершённых заявок</p>
+                        <a class="text-link" href="/masters/<?= e((string) (int) $master['technician_id']) ?>">Открыть профиль <span aria-hidden="true">↗</span></a>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+        <?php else: ?>
+            <div class="honour-board-empty">
+                <span class="honour-board-empty__mark" aria-hidden="true">★</span>
+                <div><h3>Доска почёта формируется</h3><p>Здесь появятся мастера FixPoint с опубликованными оценками клиентов по завершённым заявкам.</p></div>
+                <a class="button button--secondary" href="/masters">Познакомиться с мастерами</a>
+            </div>
+        <?php endif; ?>
     </div>
 </section>
-<?php endif; ?>
 
 <section class="atelier-final">
     <div class="container atelier-final__inner" data-reveal>
